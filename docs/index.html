@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>segment-map — judge a signal by its segments</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="Per-segment statistics with cluster bootstrap intervals, Benjamini–Hochberg across segments, min-n gates and walk-forward segment selection. Toy example on public daily BTCUSDT data.">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --soft: #f6f8fa;
+    --accent: #0969da; --good: #1a7f37; --bad: #cf222e; --warn: #9a6700; --violet: #8250df;
+  }
+  :root[data-theme="dark"] { --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --line: #30363d; --soft: #151b23; --accent: #4493f8; --good: #3fb950; --bad: #f85149; --warn: #d29922; --violet: #ab7df8; }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; }
+  html[data-theme="dark"] { color-scheme: dark; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1180px; margin: 0 auto; padding: 32px 20px 60px; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  h2 { font-size: 18px; margin: 34px 0 6px; display: flex; align-items: center; gap: 8px; }
+  h2 svg { width: 18px; height: 18px; color: var(--accent); flex: none; }
+  p.lead, p.sub { color: var(--muted); margin: 0 0 14px; max-width: 860px; }
+  a { color: var(--accent); }
+  code { font-size: 13px; }
+  .top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 10px; }
+  button, a.btn { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; text-decoration: none; }
+  button:hover, a.btn:hover { border-color: var(--accent); }
+  button:focus-visible, a.btn:focus-visible, th button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button svg, a.btn svg { width: 16px; height: 16px; flex: none; }
+  button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+  .warnbox { display: flex; gap: 10px; align-items: flex-start; border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); background: color-mix(in srgb, var(--warn) 9%, var(--bg)); border-radius: 8px; padding: 10px 12px; margin: 0 0 16px; font-size: 14px; max-width: 860px; }
+  .warnbox svg { width: 18px; height: 18px; color: var(--warn); flex: none; margin-top: 2px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; background: var(--soft); padding: 14px; min-width: 0; }
+  .scroll { overflow-x: auto; }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .stat { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--bg); min-width: 0; }
+  .stat h3 { margin: 0 0 6px; font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  .stat h3 svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+  .stat .big { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stat .small { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+  th, td { padding: 6px 7px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  th button { all: unset; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; border-radius: 4px; }
+  th button svg { width: 10px; height: 10px; opacity: .6; }
+  th.l, td.l { text-align: left; }
+  tbody tr:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 10px; font-size: 12px; border: 1px solid var(--line); white-space: nowrap; }
+  .tag svg { width: 12px; height: 12px; }
+  .tag.passed { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, transparent); }
+  .tag.ns { color: var(--muted); }
+  .tag.collect { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+  .pos { color: var(--good); } .neg { color: var(--bad); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  .note { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+  /* charts come from the Python library as SVG with CSS classes, so they follow this page's theme */
+  svg.sm-chart { display: block; width: 100%; height: auto; min-width: 560px; font-size: 12px; }
+  .sm-grid { stroke: var(--line); stroke-width: 1; } .sm-step { stroke: var(--line); stroke-dasharray: 2 4; }
+  .sm-null { stroke: var(--muted); stroke-width: 1.2; } .sm-pooled { stroke: var(--violet); stroke-dasharray: 5 4; stroke-width: 1.2; }
+  .sm-tick { fill: var(--muted); } .sm-label { fill: var(--fg); }
+  .sm-row .sm-ci { stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; } .sm-row .sm-dot { fill: currentColor; }
+  .sm-row.passed { color: var(--good); } .sm-row.ns { color: var(--accent); } .sm-row.collect { color: var(--warn); }
+  .sm-base { fill: none; stroke: var(--muted); stroke-width: 1.6; } .sm-sel { fill: none; stroke: var(--accent); stroke-width: 2.2; }
+  footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
+  @media (max-width: 920px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { main { padding: 22px 12px 40px; } h1 { font-size: 23px; } .stats { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>segment-map</h1>
+    <div class="actions">
+      <a class="btn" href="report.html"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M9.5 1.5V5H13M6 8.5h5M6 11h5"/></svg><span>HTML report</span></a>
+      <a class="btn" href="https://github.com/stanisic-dev/segment-map"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>Source</span></a>
+      <button id="theme" type="button" aria-label="Toggle theme"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.5v11a5.5 5.5 0 0 1 0-11z"/></svg><span>Theme</span></button>
+    </div>
+  </div>
+  <p class="lead">A pooled total says little: a losing total can hide a segment that works, and a winning one can hide a
+  segment that loses. This page shows the method on a deliberately boring dataset — the daily return of BTCUSDT split
+  by weekday and by whether the previous close was above its 50-day average. Intervals come from a bootstrap over whole
+  weeks, p-values are corrected across all segments with Benjamini–Hochberg, and small segments are held back as
+  “Collecting data”. Everything was computed by the <a href="https://github.com/stanisic-dev/segment-map">Python library</a>
+  (<code>segmap demo</code>); this page only draws it. <span id="span"></span></p>
+  <div class="warnbox" role="note"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 2 15 14H1z"/><path d="M8 6.5v3.5M8 12v.5"/></svg><span><strong>Toy example, not a trading signal.</strong> It shows how the method reads a dataset. Daily data from <a href="https://data.binance.vision/">data.binance.vision</a> (public dumps), returns before any costs.</span></div>
+
+  <div class="stats" id="stats"></div>
+
+  <h2><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="1.5" y="2" width="13" height="12" rx="1.5"/><path d="M1.5 6h13M1.5 10h13M6 2v12"/></svg>Segment map</h2>
+  <p class="sub">One row per segment (single columns and their cross). Click a header to sort. “Passed” = BH-adjusted p below q; “Collecting data” = under the minimum number of events or clusters, so it is not tested at all.</p>
+  <div class="controls" id="filters" role="group" aria-label="Filter by status"></div>
+  <div class="card scroll"><table id="map"></table></div>
+
+  <h2><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4h6M5 8h8M3 12h5"/><circle cx="5" cy="4" r="1.4" fill="currentColor"/><circle cx="9" cy="8" r="1.4" fill="currentColor"/><circle cx="5.5" cy="12" r="1.4" fill="currentColor"/></svg>Mean per segment</h2>
+  <p class="sub">Dot = mean return of the segment, line = 95 % cluster-bootstrap interval. Solid vertical line at zero, dashed at the pooled mean. Hover a row for its numbers.</p>
+  <div class="card scroll" id="forest"></div>
+
+  <h2><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.5 13.5h13"/><path d="M2 11 6 7l3 2.5L14 4"/><path d="M11 4h3v3"/></svg>Walk-forward selection</h2>
+  <p class="sub" id="wfsub"></p>
+  <div class="card scroll">
+    <div id="curve"></div>
+    <div class="legend"><span><i style="background:var(--muted)"></i>baseline: every event</span><span><i style="background:var(--accent)"></i>selection: events in segments that passed on earlier data</span><span><i style="background:var(--line)"></i>dotted: start of a test window</span></div>
+  </div>
+  <div class="card scroll" style="margin-top:12px"><table id="steps"></table></div>
+
+  <footer>segment-map · MIT · <a href="https://github.com/stanisic-dev/segment-map">github.com/stanisic-dev/segment-map</a>. Measured on past data; segments that pass can still fail later, and regimes change.</footer>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
+const hashTheme = (location.hash.match(/theme=(dark|light)/) || [])[1]; // set when the demo is embedded
+root.dataset.theme = hashTheme || localStorage.getItem("sm-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+$("theme").onclick = () => { root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"; localStorage.setItem("sm-theme", root.dataset.theme); };
+
+const data = await (await fetch("data.json")).json();
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const num = (x, d = 3) => x == null ? "–" : `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(d)}`;
+const pv = (x) => x == null ? "–" : x < 0.001 ? "<0.001" : x.toFixed(3);
+const cls = (x) => x == null ? "" : x > 0 ? "pos" : x < 0 ? "neg" : "";
+const SLUG = { "Passed": "passed", "Not significant": "ns", "Collecting data": "collect" };
+const ICON = {
+  passed: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5 6.5 12 13 4.5"/></svg>',
+  ns: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3.5 8h9"/></svg>',
+  collect: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg>',
+  all: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>',
+  sum: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 2.5H4l4.5 5.5L4 13.5h8"/></svg>',
+  grid: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="5" height="5"/><rect x="9" y="2" width="5" height="5"/><rect x="2" y="9" width="5" height="5"/><rect x="9" y="9" width="5" height="5"/></svg>',
+  walk: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 12 6 8l3 2 5-6"/></svg>',
+  base: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 13.5h12M4 10.5v3M8 6.5v7M12 8.5v5"/></svg>',
+  sort: '<svg viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M5 1 8.5 4.5h-7zM5 9 1.5 5.5h7z"/></svg>',
+};
+const tag = (s) => `<span class="tag ${SLUG[s]}">${ICON[SLUG[s]]}${esc(s)}</span>`;
+const u = data.unit ? ` ${data.unit}` : "";
+
+$("span").textContent = `${data.events} daily events, ${data.first} to ${data.last}.`;
+const P = data.pooled, C = data.counts, cfg = data.config;
+const wf = data.walkforward, S = wf.summary;
+$("stats").innerHTML = [
+  [ICON.sum, "Pooled mean", `<span class="${cls(P.mean)}">${num(P.mean)}${u}</span>`, `95 % CI [${num(P.mean_lo)}, ${num(P.mean_hi)}] · hit ${(P.hit_rate * 100).toFixed(1)} %`],
+  [ICON.grid, "Segments", `${data.segments.length}`, `${C["Passed"]} passed · ${C["Not significant"]} not significant · ${C["Collecting data"]} collecting`],
+  [ICON.walk, "Walk-forward selection", `<span class="${cls(S.selection.mean)}">${num(S.selection.mean)}${u}</span>`, `${S.selection.n} of ${S.baseline.n} out-of-sample events`],
+  [ICON.base, "Walk-forward baseline", `<span class="${cls(S.baseline.mean)}">${num(S.baseline.mean)}${u}</span>`, `95 % CI [${num(S.baseline.mean_lo)}, ${num(S.baseline.mean_hi)}]`],
+].map(([i, h, b, s]) => `<div class="stat"><h3>${i}${h}</h3><div class="big">${b}</div><div class="small">${s}</div></div>`).join("");
+
+const COLS = [
+  ["segment", "Segment", "l"], ["n", "n"], ["clusters", "Clusters"], ["mean", `Mean${u}`], ["ci", "95 % CI"],
+  ["median", "Median"], ["hit_rate", "Hit rate"], ["p", "p"], ["p_adj", "BH p"], ["status", "Status", "l"],
+];
+let sortKey = null, sortDir = 1, filter = "all";
+function drawMap() {
+  let rows = data.segments.filter((r) => filter === "all" || SLUG[r.status] === filter);
+  if (sortKey) rows = [...rows].sort((a, b) => {
+    const x = sortKey === "ci" ? a.mean_lo : a[sortKey], y = sortKey === "ci" ? b.mean_lo : b[sortKey];
+    return (typeof x === "string" ? x.localeCompare(y) : (x ?? -1e9) - (y ?? -1e9)) * sortDir;
+  });
+  $("map").innerHTML = `<thead><tr>${COLS.map(([k, h, c]) => `<th class="${c || ""}"><button type="button" data-k="${k}">${esc(h)}${ICON.sort}</button></th>`).join("")}</tr></thead><tbody>` +
+    rows.map((r) => `<tr><td class="l">${esc(r.segment)}</td><td>${r.n}</td><td>${r.clusters}</td><td class="${cls(r.mean)}">${num(r.mean)}</td><td>[${num(r.mean_lo)}, ${num(r.mean_hi)}]</td><td>${num(r.median)}</td><td>${(r.hit_rate * 100).toFixed(1)} %</td><td>${pv(r.p)}</td><td>${pv(r.p_adj)}</td><td class="l">${tag(r.status)}</td></tr>`).join("") +
+    (rows.length ? "" : `<tr><td class="l" colspan="10">No segment has this status.</td></tr>`) + "</tbody>";
+  $("map").querySelectorAll("th button").forEach((b) => b.onclick = () => { const k = b.dataset.k; sortDir = sortKey === k ? -sortDir : (k === "segment" || k === "status" ? 1 : -1); sortKey = k; drawMap(); });
+}
+$("filters").innerHTML = [["all", "All"], ["passed", "Passed"], ["ns", "Not significant"], ["collect", "Collecting data"]]
+  .map(([k, h]) => `<button type="button" data-f="${k}" aria-pressed="${k === filter}">${ICON[k]}${h}</button>`).join("");
+$("filters").querySelectorAll("button").forEach((b) => b.onclick = () => {
+  filter = b.dataset.f; $("filters").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); drawMap();
+});
+drawMap();
+
+$("forest").innerHTML = data.svg.forest;
+$("curve").innerHTML = data.svg.curve;
+$("wfsub").innerHTML = `${wf.steps.length} test windows of about three months. Before each window the segment map is rebuilt from earlier events only (expanding window, same q = ${cfg.q} and gates); the segments that passed with a positive mean form the selection for that window. ` +
+  `Out of sample the selection held ${S.selection.n} events with a mean of ${num(S.selection.mean)}${u}` +
+  (S.selection.mean_lo != null ? ` [${num(S.selection.mean_lo)}, ${num(S.selection.mean_hi)}]` : "") +
+  `; the baseline of every event in the same windows had ${num(S.baseline.mean)}${u}. That is the honest number for the whole process, not the in-sample map above.`;
+$("steps").innerHTML = `<thead><tr><th class="l">Test window</th><th>Train n</th><th class="l">Selected segments</th><th>Test n</th><th>Selected n</th><th>Selected mean</th><th>Baseline mean</th></tr></thead><tbody>` +
+  wf.steps.map((s) => `<tr><td class="l">${s.test_from} → ${s.test_to}</td><td>${s.train_n}</td><td class="l">${s.selected.length ? s.selected.map(esc).join(", ") : "—"}</td><td>${s.test_n}</td><td>${s.selected_n}</td><td class="${cls(s.selected_mean)}">${num(s.selected_mean)}</td><td class="${cls(s.baseline_mean)}">${num(s.baseline_mean)}</td></tr>`).join("") + "</tbody>";
+</script>
+</body>
+</html>
