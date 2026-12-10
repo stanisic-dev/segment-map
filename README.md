@@ -1,6 +1,25 @@
+<!-- segment-map · README styled per stanisic-dev README-STYLE.md -->
+<p align="center">
+  <a href="https://stanisic-dev.github.io/segment-map/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/media/banner-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="docs/media/banner-light.png">
+      <img alt="segment-map — Judge a signal by its segments, not the total" src="docs/media/banner-dark.png" width="100%">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/stanisic-dev/segment-map/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/stanisic-dev/segment-map/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square"></a>
+  <a href="https://github.com/stanisic-dev/segment-map/commits/main"><img alt="Version" src="https://img.shields.io/badge/version-0.1.0-ff8a3d?style=flat-square"></a>
+  <a href="https://github.com/stanisic-dev/segment-map"><img alt="Python" src="https://img.shields.io/badge/Python-3.11%2B-3776ab?style=flat-square&logo=python&logoColor=white"></a>
+  <a href="https://stanisic-dev.github.io/segment-map/"><img alt="Live demo" src="https://img.shields.io/badge/demo-live-ff5a1f?style=flat-square&logo=googlechrome&logoColor=white"></a>
+</p>
+
 # segment-map
 
-[![CI](https://github.com/stanisic-dev/segment-map/actions/workflows/ci.yml/badge.svg)](https://github.com/stanisic-dev/segment-map/actions/workflows/ci.yml)
+**Judge a signal by its segments, not the total**
 
 A small Python library that judges a signal, a strategy or any stream of outcomes by its segments instead of its
 pooled total. Give it a table of events with an outcome, a time and a few segment columns; it returns a segment map
@@ -8,7 +27,11 @@ with per-segment means, medians and hit rates, cluster bootstrap intervals, p-va
 Benjamini–Hochberg, minimum-sample gates, and a walk-forward replay that picks segments on past data and scores them on
 the next window. The output is a DataFrame, a markdown table and a self-contained HTML report with inline SVG charts.
 
-**Live demo:** https://stanisic-dev.github.io/segment-map/ — a toy example on public daily BTCUSDT data: weekday ×
+<p align="center">
+  <a href="https://stanisic-dev.github.io/segment-map/"><img alt="Open the live demo" src="https://img.shields.io/badge/%E2%96%B6%20%20Live%20demo-stanisic--dev.github.io%2Fsegment--map-ff5a1f?style=for-the-badge"></a>
+</p>
+
+A toy example on public daily BTCUSDT data: weekday ×
 trend regime, the segment map, a forest plot of every interval and the walk-forward curve.
 
 ![demo](docs/demo.png)
@@ -136,6 +159,49 @@ open("report.html", "w").write(html_report(data))
 `python tools/check_docs.py` rebuilds the demo from the committed CSV and fails if `docs/data.json` is out of date;
 CI runs it on every push.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  E["Events<br/>outcome · time · columns"] --> SG["segments<br/>cross / all subsets"]
+  SG --> ST["stats.py + bootstrap.py<br/>cluster bootstrap · p-values"]
+  ST --> GT{"min n / clusters?"}
+  GT -- no --> CD["Collecting data"]
+  GT -- yes --> BH["Benjamini–Hochberg"]
+  BH --> RP["report.py<br/>self-contained HTML"]
+  WF["walkforward.py"] --> RP
+```
+
+
+## Tech stack
+
+- Python 3.11+
+- NumPy, SciPy, pandas
+- pytest + pytest-cov + ruff
+- GitHub Actions, GitHub Pages demo (rebuilt and checked in CI)
+
+
+## Project structure
+
+```text
+data/btcusdt_1d.csv
+pyproject.toml
+segmap/__init__.py
+segmap/bootstrap.py
+segmap/cli.py
+segmap/data.py
+segmap/report.py
+segmap/stats.py
+segmap/walkforward.py
+tests/conftest.py
+tests/test_bootstrap.py
+tests/test_report_cli.py
+tests/test_stats.py
+tests/test_walkforward.py
+tools/check_docs.py
+docs/            the browser demo, served by GitHub Pages
+```
+
 ## Limits
 
 - **Multiple testing still bites.** BH controls the false discovery rate among the segments you put in the map. It
@@ -153,6 +219,17 @@ CI runs it on every push.
   p-value just above 0.05). They answer slightly different questions; use one consistently.
 - The demo is a toy example, not a trading signal, and nothing here is investment advice.
 
+## Contributing
+
+Issues and pull requests are welcome. Please keep changes small and run the tests before opening a PR; a bug report with a failing input is the most useful thing you can send me.
+
 ## License
 
 MIT
+
+---
+
+<p align="center">
+  <a href="https://github.com/stanisic-dev"><img alt="stanisic-dev" src="docs/media/banner-mark.svg" width="28" height="28"></a><br>
+  <sub>Part of the <a href="https://github.com/stanisic-dev"><b>stanisic-dev</b></a> portfolio · built by Stanišić in Belgrade · <a href="mailto:stanisic.dev@gmail.com">stanisic.dev@gmail.com</a></sub>
+</p>
