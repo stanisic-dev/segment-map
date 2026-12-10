@@ -172,14 +172,12 @@ flowchart LR
   WF["walkforward.py"] --> RP
 ```
 
-
 ## Tech stack
 
 - Python 3.11+
 - NumPy, SciPy, pandas
 - pytest + pytest-cov + ruff
 - GitHub Actions, GitHub Pages demo (rebuilt and checked in CI)
-
 
 ## Project structure
 
