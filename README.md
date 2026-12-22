@@ -38,11 +38,11 @@ trend regime, the segment map, a forest plot of every interval and the walk-forw
 
 ## Background
 
-This comes out of the research side of [Formion](https://formion.ai). For a long time I judged a signal the usual way:
-add up every event and look at the total. That number is almost useless. A losing total can hide a segment that
-works (shorts in a falling market, one group of assets, one session), and a winning total can hide a segment that
-quietly loses and should be filtered out. So I started reading every result as a map: side × market regime × asset
-group × timeframe, each cell with its own interval and its own verdict.
+Most people judge a trading signal by adding up every event and looking at the total, and for a long time so did I.
+That number is almost useless. A losing total can hide a segment that works (shorts in a falling market, one group of
+assets, one session), and a winning total can hide a segment that quietly loses and should be filtered out. So I
+started reading every result as a map: side × market regime × asset group × timeframe, each cell with its own interval
+and its own verdict.
 
 A map of thirty cells brings its own trap: test enough of them and something always looks good. The rules I ended up
 with are the ones in this library. Intervals that respect dependence between events, a false-discovery correction
